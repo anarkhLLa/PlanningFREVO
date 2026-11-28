@@ -162,7 +162,7 @@ body.dragging .board{scroll-snap-type:none}
 .drop-line{height:3px;border-radius:2px;background:var(--accent);margin:0 0 5px}
 .tray .drop-line{display:none}
 .ghost{position:fixed;z-index:100;pointer-events:none;margin:0;transform:rotate(2deg) scale(1.05);box-shadow:0 10px 26px #0006;opacity:.95}
-.task.drag-src{opacity:.3}
+.task.drag-src,.rdv.drag-src{opacity:.3}
 
 /* Listes */
 .chips{display:flex;gap:6px;overflow-x:auto;padding:0 12px 8px;scrollbar-width:none}
@@ -1329,8 +1329,8 @@ let pending = null, drag = null, justDragged = 0;
 const pt = e => { const p = e.touches ? (e.touches[0] || e.changedTouches[0]) : e; return { x: p.clientX, y: p.clientY }; };
 function onStart(e) {
   if (e.button > 0 || drag) return;
-  const el = e.target.closest('.task[data-id]');
-  if (!el || !el.closest('[data-drop]') || el.dataset.slot === '') return;
+  const el = e.target.closest('.task[data-id], .rdv[data-id]');
+  if (!el || !el.closest('[data-drop]') || (!el.classList.contains('rdv') && el.dataset.slot === '')) return;
   const p = pt(e), touch = !!e.touches;
   pending = { el, touch, x0: p.x, y0: p.y, x: p.x, y: p.y };
   if (touch) pending.timer = setTimeout(beginDrag, 300);
@@ -1341,7 +1341,7 @@ function beginDrag() {
   const ghost = el.cloneNode(true); ghost.classList.add('ghost');
   ghost.style.width = r.width + 'px'; document.body.appendChild(ghost);
   const line = document.createElement('div'); line.className = 'drop-line';
-  drag = { el, id: el.dataset.id, slot: +el.dataset.slot, ghost, line, dx: x - r.left, dy: y - r.top, x, y, x0: pending.x0, y0: pending.y0, moved: false, zone: null, before: null };
+  drag = { el, rdv: el.classList.contains('rdv'), id: el.dataset.id, slot: +el.dataset.slot, ghost, line, dx: x - r.left, dy: y - r.top, x, y, x0: pending.x0, y0: pending.y0, moved: false, zone: null, before: null };
   pending = null;
   el.classList.add('drag-src'); document.body.classList.add('dragging');
   navigator.vibrate?.(12);
@@ -1375,7 +1375,7 @@ function updateTarget() {
   const under = document.elementFromPoint(drag.x, drag.y);
   const zone = under && under.closest('[data-drop]');
   if (zone !== drag.zone) { drag.zone?.classList.remove('over'); zone?.classList.add('over'); drag.zone = zone; }
-  const list = zone && zone.querySelector('.tasks');
+  const list = zone && !drag.rdv && zone.querySelector('.tasks');
   if (!list) { drag.line.remove(); drag.before = null; return; }
   let before = null;
   for (const it of list.querySelectorAll('.task[data-id]')) {
@@ -1395,6 +1395,7 @@ function onEnd(e) {
   d.el.classList.remove('drag-src'); document.body.classList.remove('dragging');
   justDragged = Date.now();
   if (e.cancelable) e.preventDefault();
+  if (d.rdv) { dropRdv(d); return; }
   if (!d.moved) { openTask(d.id, d.slot); return; }   // appui long sans bouger = ouvrir le menu
   if (!d.zone) return;
   const t = find(d.id); if (!t || !t.slots[d.slot]) return;
@@ -1415,6 +1416,20 @@ function onEnd(e) {
   const left = unplaced(t);
   commit(target ? `Placée ${fmtRel(target)} ${halfShort(hp)}${t.slots.length > 1 && left ? ` · encore ${left} jour${left > 1 ? 's' : ''} à placer` : ''}` : 'Retirée du planning', u);
 }
+function dropRdv(d) {
+  const r = S.rdvs.find(x => x.id === d.id); if (!r) return;
+  if (!d.moved) { openRdvForm(r); return; }
+  if (!d.zone) return;
+  const target = d.zone.dataset.drop;
+  if (!target || target === 'none') { toast('Un rendez-vous garde toujours une date'); return; }
+  const hp = d.zone.dataset.p === 'pm' ? 'pm' : 'am';
+  if (r.date === target && rdvHalf(r) === hp) return;
+  const u = snapshot();
+  r.date = target;
+  let note = '';
+  if (rdvHalf(r) !== hp) { r.time = hp === 'pm' ? '14:00' : '09:00'; note = ` · heure mise à ${r.time}, touche-le pour l'ajuster`; }
+  commit(`Rendez-vous déplacé ${fmtRel(target)}${r.time ? ' à ' + r.time : ''}${note}`, u);
+}
 const mainEl = $('#main');
 mainEl.addEventListener('touchstart', onStart, { passive: true });
 mainEl.addEventListener('mousedown', onStart);
@@ -1423,7 +1438,7 @@ document.addEventListener('mousemove', onMove);
 document.addEventListener('touchend', onEnd, { passive: false });
 document.addEventListener('touchcancel', onEnd);
 document.addEventListener('mouseup', onEnd);
-mainEl.addEventListener('contextmenu', e => { if (e.target.closest('.task')) e.preventDefault(); });
+mainEl.addEventListener('contextmenu', e => { if (e.target.closest('.task, .rdv')) e.preventDefault(); });
 
 /* ---------- sauvegarde fichier ---------- */
 function exportData() {
