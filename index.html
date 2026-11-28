@@ -666,6 +666,13 @@ function slotsOn(day, p) {
   const off = x => (!isActive(x.t) || x.s.ok) ? 1 : 0;
   return r.sort((a, b) => off(a) - off(b) || (a.s.o ?? 0) - (b.s.o ?? 0) || byPrio(a.t, b.t));
 }
+// tâches et rendez-vous mélangés dans l'ordre choisi (les RDV jamais déplacés restent en haut)
+function halfItems(day, p) {
+  const off = x => (!isActive(x.t) || x.s.ok) ? 1 : 0;
+  const items = rdvsOn(day, p).map((r, i) => ({ off: 0, o: r.o ?? -1, rdv: 1, seq: i, html: rdvChip(r) }))
+    .concat(slotsOn(day, p).map((x, i) => ({ off: off(x), o: x.s.o ?? 0, rdv: 0, seq: i, html: chip(x.t, { slot: x.i }) })));
+  return items.sort((a, b) => a.off - b.off || a.o - b.o || b.rdv - a.rdv || a.seq - b.seq).map(x => x.html).join('');
+}
 function nextOrder(day, p) { return Math.max(0, ...slotsOn(day, p).map(x => (x.s.o ?? 0) + 1)); }
 const slotKey = x => (x.d || '9') + (x.p === 'pm' ? '2' : '1');
 function slotRank(t, i) {
@@ -757,7 +764,7 @@ function renderPlanning() {
       h += `<div class="day d${d}${day === t ? ' today' : ''}${day < t ? ' past' : ''}" style="--dc:${dayColor(d)[0]};--dt:${dayColor(d)[1]}">
         <div class="day-h"><span><b class="day-pill">${DAYS[d]} ${parse(day).getDate()}</b>${day === t ? "aujourd'hui" : ''}</span></div>
         ${HALVES.map(([p, l]) => `<div class="half" data-drop="${day}" data-p="${p}"><div class="half-l"><span>${l}</span><button class="add" data-act="add-day" data-day="${day}" data-p="${p}" aria-label="Ajouter une tâche ${l.toLowerCase()}">+</button></div>
-          ${rdvsOn(day, p).map(rdvChip).join('')}<div class="tasks">${slotsOn(day, p).map(x => chip(x.t, { slot: x.i })).join('')}</div></div>`).join('')}
+          <div class="tasks">${halfItems(day, p)}</div></div>`).join('')}
         ${waits.map(x => `<div class="day-wait" data-act="waits-open">📦 ${esc(x.title)}</div>`).join('')}
       </div>`;
     }
@@ -1388,10 +1395,10 @@ function updateTarget() {
   const under = document.elementFromPoint(drag.x, drag.y);
   const zone = under && under.closest('[data-drop]');
   if (zone !== drag.zone) { drag.zone?.classList.remove('over'); zone?.classList.add('over'); drag.zone = zone; }
-  const list = zone && !drag.rdv && zone.querySelector('.tasks');
+  const list = zone && zone.querySelector('.tasks');
   if (!list) { drag.line.remove(); drag.before = null; return; }
   let before = null;
-  for (const it of list.querySelectorAll('.task[data-id]')) {
+  for (const it of list.querySelectorAll('.task[data-id], .rdv[data-id]')) {
     if (it === drag.el) continue;
     const r = it.getBoundingClientRect();
     if (drag.y < r.top + r.height / 2) { before = it; break; }
@@ -1419,15 +1426,22 @@ function onEnd(e) {
   s.d = target; if (target) s.p = hp;
   if (t.status === 'cancelled' && target) t.status = 'todo';
   if (target) {
-    const me = t.id + ':' + d.slot;
-    const keys = [...d.zone.querySelectorAll('.tasks .task[data-id]')].map(x => x.dataset.id + ':' + x.dataset.slot).filter(k => k !== me);
-    const idx = d.before ? keys.indexOf(d.before.dataset.id + ':' + d.before.dataset.slot) : keys.length;
-    keys.splice(idx < 0 ? keys.length : idx, 0, me);
-    keys.forEach((k, j) => { const [id, si] = k.split(':'); const x = find(id); if (x && x.slots[+si]) x.slots[+si].o = j; });
+    reorder(d, t.id + ':' + d.slot);
   } else s.o = 0;
   if (!changedDay) { commit(); return; }
   const left = unplaced(t);
   commit(target ? `Placée ${fmtRel(target)} ${halfShort(hp)}${t.slots.length > 1 && left ? ` · encore ${left} jour${left > 1 ? 's' : ''} à placer` : ''}` : 'Retirée du planning', u);
+}
+const itemKey = x => x.classList.contains('rdv') ? 'r:' + x.dataset.id : x.dataset.id + ':' + x.dataset.slot;
+function reorder(d, me) {
+  const keys = [...d.zone.querySelectorAll('.tasks .task[data-id], .tasks .rdv[data-id]')].map(itemKey).filter(k => k !== me);
+  const idx = d.before ? keys.indexOf(itemKey(d.before)) : keys.length;
+  keys.splice(idx < 0 ? keys.length : idx, 0, me);
+  keys.forEach((k, j) => {
+    const [a, b] = k.split(':');
+    if (a === 'r') { const r = S.rdvs.find(x => x.id === b); if (r) r.o = j; }
+    else { const x = find(a); if (x && x.slots[+b]) x.slots[+b].o = j; }
+  });
 }
 function dropRdv(d) {
   const r = S.rdvs.find(x => x.id === d.id); if (!r) return;
@@ -1436,9 +1450,10 @@ function dropRdv(d) {
   const target = d.zone.dataset.drop;
   if (!target || target === 'none') { toast('Un rendez-vous garde toujours une date'); return; }
   const hp = d.zone.dataset.p === 'pm' ? 'pm' : 'am';
-  if (r.date === target && rdvHalf(r) === hp) return;
   const u = snapshot();
+  if (r.date === target && rdvHalf(r) === hp) { reorder(d, 'r:' + r.id); commit(); return; }
   r.date = target;
+  reorder(d, 'r:' + r.id);
   let note = '';
   if (rdvHalf(r) !== hp) { r.time = hp === 'pm' ? '14:00' : '09:00'; note = ` · heure mise à ${r.time}, touche-le pour l'ajuster`; }
   commit(`Rendez-vous déplacé ${fmtRel(target)}${r.time ? ' à ' + r.time : ''}${note}`, u);
