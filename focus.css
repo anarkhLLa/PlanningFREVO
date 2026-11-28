@@ -118,3 +118,14 @@
 .fsleep.done{cursor:default;font-weight:600;color:var(--muted)}
 .sleep-set{display:grid;gap:8px}.sleep-set label{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:14px}
 .sleep-set input{width:auto}
+
+/* rendez-vous : une seule couleur, réglable */
+.rdv{display:block;border-radius:9px;padding:6px 9px;margin:0 0 6px;cursor:pointer;color:#fff;font-size:13px;
+  background:color-mix(in srgb,var(--rdv,#38bdf8) 32%,rgba(20,22,40,.55));border:1px solid color-mix(in srgb,var(--rdv,#38bdf8) 70%,transparent);border-left:4px solid var(--rdv,#38bdf8)}
+.rdv b{font-weight:700}.rdv small{display:block;opacity:.8;font-size:11.5px}
+.rdv.past{opacity:.5}
+.col-grid .rdv{margin:0;cursor:default}
+.frdv{border-color:color-mix(in srgb,var(--rdv,#38bdf8) 60%,transparent);background:color-mix(in srgb,var(--rdv,#38bdf8) 14%,transparent)}
+.rdv-line{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;padding:7px 0;border-top:1px solid var(--glass-line);cursor:pointer}
+.rdv-line:first-of-type{border-top:0}.rdv-line span{color:var(--muted);font-size:13px;min-width:110px}.rdv-line small{flex-basis:100%;color:var(--muted)}
+.kind-switch{display:flex;margin-bottom:12px}.kind-switch button{flex:1;padding:10px}

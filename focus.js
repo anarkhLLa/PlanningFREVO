@@ -266,6 +266,14 @@ function sleepHTML() {
   return '';
 }
 
+/* rendez-vous du jour et du lendemain, toujours en haut (aucun XP, aucun réglage d'énergie) */
+function rdvNowHTML() {
+  const d = today(), t = addDays(d, 1);
+  const list = [...rdvsOn(d).map(r => ['Aujourd’hui', r]), ...rdvsOn(t).map(r => ['Demain', r])];
+  if (!list.length) return '';
+  return `<div class="fsec frdv"><div class="fsec-h">📅 Rendez-vous</div>${list.map(([w, r]) => `<div class="rdv-line" data-act="rdv-open" data-id="${r.id}"><span>${w}${r.time ? ' · <b>' + esc(r.time) + '</b>' : ''}</span><b>${esc(r.title)}</b>${r.place ? `<small>📍 ${esc(r.place)}</small>` : ''}</div>`).join('')}</div>`;
+}
+
 /* ---------- écran « Maintenant » ---------- */
 function bar(id, pct) {
   const from = (ui.barW && ui.barW[id] != null) ? ui.barW[id] : pct;
@@ -322,7 +330,7 @@ function renderNow() {
     ${bar('lv', pctLv)}
     <div class="fprog-row small"><span>Aujourd'hui : <b>+${xd} XP</b>${doneToday ? ` · ${doneToday} fait${doneToday > 1 ? 's' : ''}` : ''}</span><span>Cette semaine : ${summaryParts(wk).slice(0, 2).join(', ') || 'ça commence ici'}</span></div>
     ${bar('day', pctDay)}</div>`;
-  h += sleepHTML(); // Last Outpost en pause (28/11) : la carte capsules n'est plus affichée
+  h += rdvNowHTML() + sleepHTML(); // Last Outpost en pause (28/11) : la carte capsules n'est plus affichée
   // 3. état d'énergie (un geste)
   h += `<div class="fsec"><div class="fq">Comment est ton énergie là, maintenant ?</div>
     <div class="fen">${ENERGY.map(([k, ic, l]) => `<button class="fen-b${f.en === k ? ' on' : ''}" data-act="f-en" data-v="${k}"><span>${ic}</span>${l}</button>`).join('')}</div>

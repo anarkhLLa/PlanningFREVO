@@ -518,7 +518,7 @@ const TASK_COLORS_DEFAULT = ['#2f6f9f', '#2a8579', '#b5523b', '#7d5a46', '#4b5d7
 // couleur fixe de chaque jour : [fond, texte]
 const DEFAULT_COLORS = {
   prio: { red: '#ef4444', orange: '#f97316', yellow: '#facc15', white: '#ffffff' },
-  done: '#22c55e', blocked: '#8b5cf6', late: '#ef4444', arrive: '#f97316', accent: '',
+  done: '#22c55e', blocked: '#8b5cf6', late: '#ef4444', arrive: '#f97316', accent: '', rdv: '#38bdf8',
   days: ['#9ca3af', '#facc15', '#f97316', '#3b82f6', '#22c55e', '#ef4444', '#ffffff'],
   palette: TASK_COLORS_DEFAULT
 };
@@ -547,13 +547,13 @@ const MAX_DAYS = 14;
              slots: [{ d: 'AAAA-MM-JJ' | null, ok: bool, o: ordre }],   // un slot = une journée de travail
              needs: [{ id, text, ok }] }                                  // besoins (achats, matériel…) */
 function defaults() {
-  return { tasks: [], waits: [], cats: JSON.parse(JSON.stringify(DEFAULT_CATS)), colors: JSON.parse(JSON.stringify(DEFAULT_COLORS)), look: { ...DEFAULT_LOOK }, tomb: {}, metaU: {}, events: [], missions: null, settings: { fx: {}, focus: {}, weeks: 2, offset: 0, view: 'now', filter: 'active', cat: '', needsF: 'todo', needsBy: 'task', trayOpen: true, waitsOpen: false, theme: 'auto' } };
+  return { tasks: [], waits: [], cats: JSON.parse(JSON.stringify(DEFAULT_CATS)), colors: JSON.parse(JSON.stringify(DEFAULT_COLORS)), look: { ...DEFAULT_LOOK }, tomb: {}, metaU: {}, events: [], missions: null, rdvs: [], settings: { fx: {}, focus: {}, weeks: 2, offset: 0, view: 'now', filter: 'active', cat: '', needsF: 'todo', needsBy: 'task', trayOpen: true, waitsOpen: false, theme: 'auto' } };
 }
 function load() {
   const d = defaults();
   try {
     const x = JSON.parse(localStorage.getItem(KEY) || 'null');
-    if (x) { d.tasks = x.tasks || []; d.waits = x.waits || []; d.tomb = x.tomb || {}; d.metaU = x.metaU || {}; d.events = Array.isArray(x.events) ? x.events : []; d.missions = x.missions || null; Object.assign(d.settings, x.settings || {}); if (x.cats) for (const [k] of CAT_KINDS) if (Array.isArray(x.cats[k])) d.cats[k] = x.cats[k]; mergeColors(d, x.colors); mergeLook(d, x.look);
+    if (x) { d.tasks = x.tasks || []; d.waits = x.waits || []; d.tomb = x.tomb || {}; d.metaU = x.metaU || {}; d.events = Array.isArray(x.events) ? x.events : []; d.missions = x.missions || null; d.rdvs = Array.isArray(x.rdvs) ? x.rdvs : []; Object.assign(d.settings, x.settings || {}); if (x.cats) for (const [k] of CAT_KINDS) if (Array.isArray(x.cats[k])) d.cats[k] = x.cats[k]; mergeColors(d, x.colors); mergeLook(d, x.look);
       // ancienne palette par défaut -> nouvelle palette harmonisée (une seule fois)
       if (JSON.stringify(d.colors.palette) === JSON.stringify(TASK_COLORS_OLD)) {
         d.colors.palette = TASK_COLORS_DEFAULT.slice();
@@ -569,7 +569,7 @@ function mergeColors(d, c) {
   if (!c) return;
   const ok = v => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
   for (const k in d.colors.prio) if (c.prio && ok(c.prio[k])) d.colors.prio[k] = c.prio[k];
-  for (const k of ['done', 'blocked', 'late', 'arrive', 'accent']) if (ok(c[k])) d.colors[k] = c[k];
+  for (const k of ['done', 'blocked', 'late', 'arrive', 'accent', 'rdv']) if (ok(c[k])) d.colors[k] = c[k];
   if (Array.isArray(c.days) && c.days.length === 7 && c.days.every(ok)) d.colors.days = c.days;
   if (Array.isArray(c.palette) && c.palette.length && c.palette.every(ok)) d.colors.palette = c.palette;
 }
@@ -627,6 +627,7 @@ function applyColors() {
   const C = S.colors, st = document.documentElement.style, set = (k, v) => st.setProperty(k, v);
   for (const k in C.prio) { set('--pr-' + k, C.prio[k]); set('--pr-' + k + '-t', txt(C.prio[k])); }
   set('--done', C.done); set('--done-t', txt(C.done));
+  set('--rdv', C.rdv || '#38bdf8');
   set('--blocked', C.blocked); set('--blocked-t', txt(C.blocked));
   set('--red', C.late); set('--orange', C.arrive);
   if (C.accent) set('--accent', C.accent); else st.removeProperty('--accent');
@@ -751,7 +752,7 @@ function renderPlanning() {
       h += `<div class="day d${d}${day === t ? ' today' : ''}${day < t ? ' past' : ''}" style="--dc:${dayColor(d)[0]};--dt:${dayColor(d)[1]}">
         <div class="day-h"><span><b class="day-pill">${DAYS[d]} ${parse(day).getDate()}</b>${day === t ? "aujourd'hui" : ''}</span></div>
         ${HALVES.map(([p, l]) => `<div class="half" data-drop="${day}" data-p="${p}"><div class="half-l"><span>${l}</span><button class="add" data-act="add-day" data-day="${day}" data-p="${p}" aria-label="Ajouter une tâche ${l.toLowerCase()}">+</button></div>
-          <div class="tasks">${slotsOn(day, p).map(x => chip(x.t, { slot: x.i })).join('')}</div></div>`).join('')}
+          ${rdvsOn(day, p).map(rdvChip).join('')}<div class="tasks">${slotsOn(day, p).map(x => chip(x.t, { slot: x.i })).join('')}</div></div>`).join('')}
         ${waits.map(x => `<div class="day-wait" data-act="waits-open">📦 ${esc(x.title)}</div>`).join('')}
       </div>`;
     }
@@ -874,6 +875,8 @@ function renderSettings() {
     <p>Touche un carré de couleur pour la changer.</p>
     <div class="lbl">Importance</div>
     <div class="col-grid">${PRIOS.map(([k, l]) => `<span class="task" data-p="${k}"><i class="psq" data-p="${k}"></i><span class="t-title">${l}</span></span>${colIn('prio.' + k, S.colors.prio[k])}`).join('')}</div>
+    <div class="lbl">Rendez-vous</div>
+    <div class="col-grid"><span class="rdv">📅 Rendez-vous</span>${colIn('rdv', S.colors.rdv || '#38bdf8')}</div>
     <div class="lbl">Couleur du nom des jours</div>
     <div class="col-grid">${['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'].map((l, d) => `<span class="day-name-prev" style="--dc:${S.colors.days[d]}">${l}</span>${colIn('days.' + d, S.colors.days[d])}`).join('')}</div>
     <button class="btn danger" data-act="colors-reset" style="margin-top:12px">Rétablir les couleurs d'origine</button>
@@ -957,7 +960,7 @@ function openForm(t, preset = {}) {
   const v = t || { title: '', cat: preset.cat || S.cats.task[0] || '', prio: 'yellow', note: '', slots: [{ d: preset.date || null, p: preset.p || 'am' }] };
   const n = v.slots.length;
   ui.cur = t ? t.id : null;
-  openSheet(`<h3>${t ? 'Modifier la tâche' : 'Nouvelle tâche'}</h3>
+  openSheet(`${t ? '<h3>Modifier la tâche</h3>' : `<div class="seg kind-switch"><button class="on" type="button">📌 Tâche</button><button type="button" data-act="rdv-new" data-day="${v.slots[0].d || today()}" data-p="${v.slots[0].p || 'am'}">📅 Rendez-vous</button></div>`}
     <form id="taskForm" autocomplete="off">
       <input name="title" value="${esc(v.title)}" placeholder="Que faut-il faire ?" required maxlength="200">
       <div class="lbl">Catégorie</div>
@@ -1032,6 +1035,31 @@ function catEditor(kind, label) {
     <form class="cat-add" data-kind="${kind}"><input name="name" placeholder="Nouvelle catégorie" required maxlength="40"><button class="btn">Ajouter</button></form></div>`;
 }
 
+/* ---------- rendez-vous : obligatoires, indépendants de l'énergie, aucun XP ---------- */
+const rdvHalf = r => (r.time && r.time >= '13:00' ? 'pm' : 'am');
+function rdvsOn(day, p) { return S.rdvs.filter(r => r.date === day && (!p || rdvHalf(r) === p)).sort((a, b) => (a.time || '').localeCompare(b.time || '')); }
+function rdvChip(r) {
+  const past = r.date < today() || (r.date === today() && r.time && r.time < new Date().toTimeString().slice(0, 5));
+  return `<div class="rdv${past ? ' past' : ''}" data-act="rdv-open" data-id="${r.id}"><b>${r.time ? esc(r.time) + ' · ' : ''}${esc(r.title)}</b>${r.place ? `<small>📍 ${esc(r.place)}</small>` : ''}</div>`;
+}
+function openRdvForm(r, preset = {}) {
+  ui.rdv = r ? r.id : null;
+  const v = r || { title: '', date: preset.date || today(), time: preset.p === 'pm' ? '14:00' : '09:00', place: '', note: '' };
+  openSheet(`${r ? '<h3>Rendez-vous</h3>' : `<div class="seg kind-switch"><button type="button" data-act="new-task" data-day="${v.date}" data-p="${preset.p || 'am'}">📌 Tâche</button><button class="on" type="button">📅 Rendez-vous</button></div>`}
+    <form id="rdvForm" autocomplete="off">
+      <input name="title" value="${esc(v.title)}" placeholder="Médecin, client, garage…" required maxlength="160">
+      <div class="lbl">Quand</div>
+      <div class="grid2"><input type="date" name="date" value="${v.date}" required><input type="time" name="time" value="${esc(v.time || '')}"></div>
+      <div class="lbl">Où (facultatif)</div>
+      <input name="place" value="${esc(v.place || '')}" placeholder="Adresse, cabinet…" maxlength="160">
+      <div class="lbl">Note (facultatif)</div>
+      <textarea name="note" placeholder="Documents à apporter…">${esc(v.note || '')}</textarea>
+      <button class="btn primary full" style="margin-top:14px">${r ? 'Enregistrer' : 'Ajouter le rendez-vous'}</button>
+      ${r ? '<button type="button" class="btn danger full" style="margin-top:8px" data-act="rdv-del">🗑 Supprimer</button>' : ''}
+    </form>`);
+  if (!r) setTimeout(() => $('#rdvForm [name=title]')?.focus(), 60);
+}
+
 /* ---------- actions ---------- */
 function setStatus(t, s) {
   if (t.status === 'blocked' && s !== 'blocked') S.waits = S.waits.filter(w => w.taskId !== t.id);
@@ -1065,7 +1093,7 @@ function hslHex(h, s, l) {
   return '#' + f(0) + f(8) + f(4);
 }
 function commit(msg, undo) { save(); render(); if (msg) toast(msg, undo); }
-function snapshot() { const snap = JSON.stringify({ tasks: S.tasks, waits: S.waits, cats: S.cats, colors: S.colors, look: S.look, events: S.events, missions: S.missions, focus: S.settings.focus }); return () => { const x = JSON.parse(snap); S.tasks = x.tasks; S.waits = x.waits; S.cats = x.cats; S.colors = x.colors; S.look = x.look; S.events = x.events; S.missions = x.missions; S.settings.focus = x.focus; closeSheet(); commit(); }; }
+function snapshot() { const snap = JSON.stringify({ tasks: S.tasks, waits: S.waits, rdvs: S.rdvs, cats: S.cats, colors: S.colors, look: S.look, events: S.events, missions: S.missions, focus: S.settings.focus }); return () => { const x = JSON.parse(snap); S.tasks = x.tasks; S.waits = x.waits; S.rdvs = x.rdvs; S.cats = x.cats; S.colors = x.colors; S.look = x.look; S.events = x.events; S.missions = x.missions; S.settings.focus = x.focus; closeSheet(); commit(); }; }
 function refreshSheet() { if (ui.cur && !$('#sheet').classList.contains('hidden') && $('#daysSel')) openTask(ui.cur, ui.slot, true); }
 
 function act(a, el, e) {
@@ -1075,6 +1103,10 @@ function act(a, el, e) {
     case 'view': S.settings.view = el.dataset.view; S.settings.waitsOpen = false; save(); closeSheet(); render(false); $('#main').scrollTop = 0; if (el.dataset.view === 'planning') scrollToToday(); return;
     case 'new': openForm(null, { date: S.settings.view === 'planning' ? today() : '', cat: S.settings.view === 'tasks' && S.settings.cat || undefined }); return;
     case 'add-day': openForm(null, { date: el.dataset.day, p: el.dataset.p }); return;
+    case 'rdv-new': openRdvForm(null, { date: el.dataset.day, p: el.dataset.p }); return;
+    case 'new-task': openForm(null, { date: el.dataset.day, p: el.dataset.p }); return;
+    case 'rdv-open': { const r = S.rdvs.find(x => x.id === el.dataset.id); if (r) openRdvForm(r); return; }
+    case 'rdv-del': { const u = snapshot(); S.rdvs = S.rdvs.filter(x => x.id !== ui.rdv); closeSheet(); commit('Rendez-vous supprimé', u); return; }
     case 'close': closeSheet(); return;
     case 'wk-': S.settings.offset--; save(); render(); return;
     case 'wk+': S.settings.offset++; save(); render(); return;
@@ -1180,6 +1212,14 @@ document.addEventListener('submit', e => {
   e.preventDefault();
   const f = e.target, fd = new FormData(f);
   if (focusSubmit(f, fd)) return;
+  if (f.id === 'rdvForm') {
+    const title = (fd.get('title') || '').trim(), date = fd.get('date');
+    if (!title || !date) return;
+    const data = { title, date, time: fd.get('time') || '', place: (fd.get('place') || '').trim(), note: (fd.get('note') || '').trim() };
+    const r = ui.rdv && S.rdvs.find(x => x.id === ui.rdv);
+    if (r) Object.assign(r, data); else S.rdvs.push({ id: uid(), ...data, created: Date.now() });
+    closeSheet(); commit(r ? 'Rendez-vous modifié' : 'Rendez-vous ajouté'); return;
+  }
   if (f.id === 'taskForm') {
     const title = (fd.get('title') || '').trim(); if (!title) return;
     const data = { title, cat: fd.get('cat') || '', prio: fd.get('prio') || 'yellow', note: (fd.get('note') || '').trim() };
@@ -1387,7 +1427,7 @@ mainEl.addEventListener('contextmenu', e => { if (e.target.closest('.task')) e.p
 
 /* ---------- sauvegarde fichier ---------- */
 function exportData() {
-  const blob = new Blob([JSON.stringify({ app: 'planning', v: 6, tasks: S.tasks, waits: S.waits, cats: S.cats, colors: S.colors, look: S.look, events: S.events, missions: S.missions }, null, 2)], { type: 'application/json' });
+  const blob = new Blob([JSON.stringify({ app: 'planning', v: 7, tasks: S.tasks, waits: S.waits, rdvs: S.rdvs, cats: S.cats, colors: S.colors, look: S.look, events: S.events, missions: S.missions }, null, 2)], { type: 'application/json' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `planning-${today()}.json`;
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
@@ -1398,7 +1438,7 @@ function importData(file) {
     if (!Array.isArray(x.tasks)) throw new Error('format');
     if (!confirm(`Remplacer les données actuelles par ce fichier (${x.tasks.length} tâches) ?`)) return;
     const u = snapshot(); const m = PlanningLogic.migrate({ tasks: x.tasks, waits: x.waits || [] });
-    S.tasks = m.tasks; S.waits = m.waits; if (Array.isArray(x.events)) S.events = x.events; if (x.missions) S.missions = x.missions; if (x.cats) for (const [k] of CAT_KINDS) if (Array.isArray(x.cats[k])) S.cats[k] = x.cats[k]; mergeColors(S, x.colors); mergeLook(S, x.look); fixCats(S); commit('Import terminé', u);
+    S.tasks = m.tasks; S.waits = m.waits; if (Array.isArray(x.rdvs)) S.rdvs = x.rdvs; if (Array.isArray(x.events)) S.events = x.events; if (x.missions) S.missions = x.missions; if (x.cats) for (const [k] of CAT_KINDS) if (Array.isArray(x.cats[k])) S.cats[k] = x.cats[k]; mergeColors(S, x.colors); mergeLook(S, x.look); fixCats(S); commit('Import terminé', u);
   }).catch(() => toast('Fichier invalide'));
 }
 
@@ -1448,7 +1488,7 @@ function persistForSW() {
   persistTimer = setTimeout(async () => {
     try {
       const c = await caches.open('planning-state');
-      await c.put(new URL('__state', location.href), new Response(JSON.stringify({ tasks: S.tasks, waits: S.waits }), { headers: { 'content-type': 'application/json' } }));
+      await c.put(new URL('__state', location.href), new Response(JSON.stringify({ tasks: S.tasks, waits: S.waits, rdvs: S.rdvs }), { headers: { 'content-type': 'application/json' } }));
     } catch (e) {}
   }, 400);
 }
@@ -1464,14 +1504,14 @@ const saveSY = () => { try { localStorage.setItem(SYNC_KEY, JSON.stringify(SY));
 let syncBase = null, syncing = false, syncAgain = false, syncTimer = null, syncStatus = SY.token ? 'idle' : 'off', syncErr = '';
 const strip = x => { const { u, ...r } = x; return JSON.stringify(r); };
 function syncSnapshot() {
-  syncBase = { t: new Map(S.tasks.map(x => [x.id, strip(x)])), w: new Map(S.waits.map(x => [x.id, strip(x)])), e: new Map(S.events.map(x => [x.id, strip(x)])),
+  syncBase = { t: new Map(S.tasks.map(x => [x.id, strip(x)])), w: new Map(S.waits.map(x => [x.id, strip(x)])), e: new Map(S.events.map(x => [x.id, strip(x)])), r: new Map(S.rdvs.map(x => [x.id, strip(x)])),
     m: { cats: JSON.stringify(S.cats), colors: JSON.stringify(S.colors), look: JSON.stringify(S.look), missions: JSON.stringify(S.missions) } };
 }
 // repère ce qui a changé depuis la dernière fois et le date
 function stamp() {
   if (!syncBase) { syncSnapshot(); return false; }
   const now = Date.now(); let changed = false;
-  for (const [list, key] of [[S.tasks, 't'], [S.waits, 'w'], [S.events, 'e']]) {
+  for (const [list, key] of [[S.tasks, 't'], [S.waits, 'w'], [S.events, 'e'], [S.rdvs, 'r']]) {
     const seen = new Set();
     for (const x of list) { seen.add(x.id); if (syncBase[key].get(x.id) !== strip(x)) { x.u = now; changed = true; } }
     for (const id of syncBase[key].keys()) if (!seen.has(id)) { S.tomb[id] = now; changed = true; }
@@ -1480,11 +1520,11 @@ function stamp() {
   syncSnapshot();
   return changed;
 }
-function syncDoc() { return { v: 1, tasks: S.tasks, waits: S.waits, events: S.events, tomb: S.tomb, cats: S.cats, colors: S.colors, look: S.look, missions: S.missions, metaU: S.metaU }; }
+function syncDoc() { return { v: 1, tasks: S.tasks, waits: S.waits, rdvs: S.rdvs, events: S.events, tomb: S.tomb, cats: S.cats, colors: S.colors, look: S.look, missions: S.missions, metaU: S.metaU }; }
 function canon(d) {
   const byId = (a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
   const tomb = {}; Object.keys(d.tomb || {}).sort().forEach(k => tomb[k] = d.tomb[k]);
-  return JSON.stringify({ tasks: (d.tasks || []).slice().sort(byId), waits: (d.waits || []).slice().sort(byId), events: (d.events || []).slice().sort(byId), tomb, cats: d.cats, colors: d.colors, look: d.look, missions: d.missions || null, metaU: d.metaU || {} });
+  return JSON.stringify({ tasks: (d.tasks || []).slice().sort(byId), waits: (d.waits || []).slice().sort(byId), rdvs: (d.rdvs || []).slice().sort(byId), events: (d.events || []).slice().sort(byId), tomb, cats: d.cats, colors: d.colors, look: d.look, missions: d.missions || null, metaU: d.metaU || {} });
 }
 function mergeDocs(a, b) {
   if (!b) return a;
@@ -1498,7 +1538,7 @@ function mergeDocs(a, b) {
     for (const x of la || []) { const y = m.get(x.id); if (!y || (x.u || 0) >= (y.u || 0)) m.set(x.id, x); }
     return [...m.values()].filter(x => !(tomb[x.id] && tomb[x.id] >= (x.u || 0)));
   };
-  const out = { v: 1, tasks: list(a.tasks, b.tasks), waits: list(a.waits, b.waits), events: list(a.events, b.events), tomb, metaU: { ...(a.metaU || {}) } };
+  const out = { v: 1, tasks: list(a.tasks, b.tasks), waits: list(a.waits, b.waits), rdvs: list(a.rdvs, b.rdvs), events: list(a.events, b.events), tomb, metaU: { ...(a.metaU || {}) } };
   for (const k of ['cats', 'colors', 'look', 'missions']) {
     const ra = (a.metaU || {})[k] || 0, rb = (b.metaU || {})[k] || 0;
     if (b[k] !== undefined && rb > ra) { out[k] = b[k]; out.metaU[k] = rb; } else out[k] = a[k] === undefined ? null : a[k];
@@ -1560,7 +1600,7 @@ async function syncNow() {
       if (drag || pending) syncAgain = true;
       else {
         S.tasks = fin.tasks; S.waits = fin.waits; S.tomb = fin.tomb; S.metaU = fin.metaU;
-        S.cats = fin.cats; S.colors = fin.colors; S.look = fin.look; S.events = fin.events || []; S.missions = fin.missions || null;
+        S.cats = fin.cats; S.colors = fin.colors; S.look = fin.look; S.events = fin.events || []; S.missions = fin.missions || null; S.rdvs = fin.rdvs || [];
         PlanningLogic.migrate(S); fixCats(S); syncSnapshot(); save(true); render();
       }
     }
