@@ -163,7 +163,8 @@ body.dragging .board{scroll-snap-type:none}
 .tray .drop-line{display:none}
 .ghost{position:fixed;z-index:100;pointer-events:none;margin:0;transform:rotate(2deg) scale(1.05);box-shadow:0 10px 26px #0006;opacity:.95}
 .task.drag-src,.rdv.drag-src{opacity:.3}
-.task .ext{float:right;margin:-2px -3px 0 4px;width:22px;height:22px;padding:0;border:0;border-radius:6px;background:rgba(0,0,0,.18);color:inherit;font:700 13px/22px system-ui;cursor:pointer;opacity:.55}
+.task.has-ext{padding-right:34px}
+.task .ext{position:absolute;right:6px;top:50%;transform:translateY(-50%);margin:0;width:22px;height:22px;padding:0;border:0;border-radius:6px;background:rgba(0,0,0,.18);color:inherit;font:700 13px/22px system-ui;cursor:pointer;opacity:.55}
 .task .ext:hover{opacity:1;background:rgba(0,0,0,.3)}
 .ghost .ext,.col-grid .ext{display:none}
 
@@ -723,7 +724,7 @@ function chip(t, o = {}) {
   if (o.full) {
     meta = `<span class="meta">${esc(catLabel(t.cat))} · ${whenText(t)}</span>`;
   }
-  return `<div class="task ${cls}${late ? ' late' : ''}${carry ? ' carry' : ''}" data-id="${t.id}" data-slot="${o.slot ?? ''}" data-p="${t.prio}" style="--tc:${t.color || '#475569'};--tt:${txt(t.color || '#475569')}"><i class="psq" data-p="${t.prio}" title="Importance"></i><span class="t-title">${esc(t.title)}</span>${tag}${ext}${sub}${meta}</div>`;
+  return `<div class="task ${cls}${ext ? ' has-ext' : ''}${late ? ' late' : ''}${carry ? ' carry' : ''}" data-id="${t.id}" data-slot="${o.slot ?? ''}" data-p="${t.prio}" style="--tc:${t.color || '#475569'};--tt:${txt(t.color || '#475569')}"><i class="psq" data-p="${t.prio}" title="Importance"></i><span class="t-title">${esc(t.title)}</span>${tag}${ext}${sub}${meta}</div>`;
 }
 
 function renderPlanning() {
