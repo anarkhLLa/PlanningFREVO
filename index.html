@@ -1503,10 +1503,10 @@ let notifTimer;
 function queueNotify() { clearTimeout(notifTimer); notifTimer = setTimeout(() => notify(false), 800); }
 async function notify(force) {
   if (!('Notification' in window) || Notification.permission !== 'granted') { if (force) toast("Active d'abord les notifications"); return; }
-  const s = PlanningLogic.summary(JSON.parse(JSON.stringify({ tasks: S.tasks, waits: S.waits })), today()), reg = await swReg();
+  const s = PlanningLogic.summary(JSON.parse(JSON.stringify({ tasks: S.tasks, waits: S.waits, rdvs: S.rdvs })), today()), reg = await swReg();
   if (!s.count && !force) { if (reg) (await reg.getNotifications({ tag: NOTIF_TAG })).forEach(n => n.close()); return; }
   const loud = force || await firstToday();
-  const opts = { body: s.count ? s.body : "Rien à faire aujourd'hui 🎉", tag: NOTIF_TAG, renotify: loud, silent: !loud, requireInteraction: true,
+  const opts = { body: s.count ? s.body : "Rien de prévu aujourd'hui", tag: NOTIF_TAG, renotify: loud, silent: !loud, requireInteraction: true,
     icon: 'icon-192.png', badge: 'badge-96.png', data: { url: location.href } };
   try { if (reg) await reg.showNotification(s.title, opts); else new Notification(s.title, opts); }
   catch (e) { if (force) toast('Notification impossible ici (installe l’app)'); }
