@@ -130,3 +130,17 @@
 .rdv-line{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;padding:7px 0;border-top:1px solid var(--glass-line);cursor:pointer}
 .rdv-line:first-of-type{border-top:0}.rdv-line span{color:var(--muted);font-size:13px;min-width:110px}.rdv-line small{flex-basis:100%;color:var(--muted)}
 .kind-switch{display:flex;margin-bottom:12px}.kind-switch button{flex:1;padding:10px}
+
+/* Météo : bandeau fin au-dessus du jour */
+.wx{display:flex;align-items:center;gap:5px;height:20px;padding:0 8px;font-size:11px;font-weight:600;line-height:1;white-space:nowrap;overflow:hidden;
+  color:var(--muted);background:color-mix(in srgb,var(--wxc,#94a3b8) 14%,transparent);border-bottom:1px solid color-mix(in srgb,var(--wxc,#94a3b8) 22%,transparent)}
+.wx svg{flex:none;width:14px;height:14px;fill:none;stroke:var(--wxc,currentColor);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.wx .wx-l{overflow:hidden;text-overflow:ellipsis;min-width:0}
+.wx b{margin-left:auto;color:var(--text,inherit);font-weight:750}.wx small{opacity:.75;font-size:10.5px}
+.wx .wx-x{opacity:.8;font-size:10.5px;padding-left:4px;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:0 1 auto;border-left:1px solid color-mix(in srgb,currentColor 30%,transparent)}
+.wx.k-sun{--wxc:#fbbf24}.wx.k-part{--wxc:#fcd34d}.wx.k-cloud{--wxc:#94a3b8}.wx.k-fog{--wxc:#a8b3c4}
+.wx.k-rain{--wxc:#60a5fa}.wx.k-snow{--wxc:#e2e8f0}.wx.k-storm{--wxc:#a78bfa}
+.wx-set{cursor:pointer;justify-content:center;font-style:italic}
+.day.past .wx{opacity:.55}
+.day{container-type:inline-size}
+@container (max-width:200px){.wx .wx-l{display:none}.wx b{margin-left:2px}.wx .wx-x{margin-left:auto}}

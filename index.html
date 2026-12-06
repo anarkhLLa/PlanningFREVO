@@ -476,6 +476,7 @@ option{background:#2d2e4c;color:#fff}
 
 <script src="logic.js"></script>
 <script src="focus.js"></script>
+<script src="meteo.js"></script>
 <script>
 'use strict';
 /* ---------- utilitaires ---------- */
@@ -761,7 +762,7 @@ function renderPlanning() {
     for (let d = 0; d < 7; d++) {
       const day = addDays(ws, d);
       const waits = S.waits.filter(x => x.date === day);
-      h += `<div class="day d${d}${day === t ? ' today' : ''}${day < t ? ' past' : ''}" style="--dc:${dayColor(d)[0]};--dt:${dayColor(d)[1]}">
+      h += `<div class="day d${d}${day === t ? ' today' : ''}${day < t ? ' past' : ''}" style="--dc:${dayColor(d)[0]};--dt:${dayColor(d)[1]}">${wxStrip(day)}
         <div class="day-h"><span><b class="day-pill">${DAYS[d]} ${parse(day).getDate()}</b>${day === t ? "aujourd'hui" : ''}</span></div>
         ${HALVES.map(([p, l]) => `<div class="half" data-drop="${day}" data-p="${p}"><div class="half-l"><span>${l}</span><button class="add" data-act="add-day" data-day="${day}" data-p="${p}" aria-label="Ajouter une tâche ${l.toLowerCase()}">+</button></div>
           <div class="tasks">${halfItems(day, p)}</div></div>`).join('')}
@@ -878,7 +879,7 @@ function renderSettings() {
     <label class="btn primary">📥 Importer une sauvegarde<input type="file" id="importFile" accept="application/json,.json,text/plain,*/*" hidden></label>
     <button class="btn" data-act="export">📤 Exporter</button>
     <button class="btn danger" data-act="purge">Effacer terminées et barrées</button></div>` + syncCardHTML() + `
-  ${focusSettingsHTML()}
+  ${focusSettingsHTML()}${wxSettingsHTML()}
   <div class="card"><h3>🔔 Notifications</h3>
     <p>Une notification résume en permanence les tâches du jour, celles en retard, les colis attendus et les besoins à obtenir. Elle se met à jour à chaque ouverture de l'app et à chaque changement.<br><b>${permTxt}</b></p>
     <button class="btn primary" data-act="notif-on">Activer</button><button class="btn" data-act="notif-test">Tester</button>
@@ -1109,6 +1110,7 @@ function snapshot() { const snap = JSON.stringify({ tasks: S.tasks, waits: S.wai
 function refreshSheet() { if (ui.cur && !$('#sheet').classList.contains('hidden') && $('#daysSel')) openTask(ui.cur, ui.slot, true); }
 
 function act(a, el, e) {
+  if (wxAct(a)) return;
   if (a.startsWith('f-')) { focusAct(a, el, e); return; }
   const t = ui.cur && find(ui.cur);
   switch (a) {
@@ -1232,6 +1234,7 @@ document.addEventListener('submit', e => {
   e.preventDefault();
   const f = e.target, fd = new FormData(f);
   if (focusSubmit(f, fd)) return;
+  if (f.id === 'wxForm') { wxCity(fd.get('city')); return; }
   if (f.id === 'rdvForm') {
     const title = (fd.get('title') || '').trim(), date = fd.get('date');
     if (!title || !date) return;
@@ -1692,9 +1695,10 @@ if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
 let lastDay = today();
 function tick() { if (today() !== lastDay) { lastDay = today(); render(); notify(false); } }
 setInterval(tick, 60e3);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { tick(); notify(false); queueSync(0); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { tick(); notify(false); queueSync(0); wxRefresh(); } });
 render(false);
 if (S.settings.view === 'planning') scrollToToday();
+wxRefresh();
 ui.seenAt = seenGet(); if (!ui.seenAt) { ui.seenAt = Date.now(); seenSet(ui.seenAt); }
 save();
 paintSync();
