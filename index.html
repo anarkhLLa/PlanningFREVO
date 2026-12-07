@@ -659,7 +659,30 @@ let ui = { q: '', cur: null, slot: null, wait: null, need: null, needCat: null }
 function save(fromSync) {
   if (!fromSync && typeof stamp === 'function' && stamp()) queueSync();
   try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {}
-  persistForSW(); queueNotify();
+  persistForSW(); queueNotify(); histTrack(fromSync);
+}
+/* ---------- Ctrl+Z / Ctrl+Y : historique des modifications (cet appareil, cette session) ---------- */
+const HIST = { undo: [], redo: [], last: null, busy: false };
+const HIST_KEYS = ['tasks', 'waits', 'rdvs', 'cats', 'colors', 'look', 'events', 'missions'];
+const histDoc = () => JSON.stringify(Object.fromEntries(HIST_KEYS.map(k => [k, S[k]])), (k, v) => k === 'u' ? undefined : v);
+function histTrack(fromSync) {
+  const d = histDoc();
+  if (HIST.last == null || HIST.busy || d === HIST.last) { HIST.last = d; return; }
+  if (fromSync) { HIST.undo.length = 0; HIST.redo.length = 0; HIST.last = d; return; }   // changement venu de l'autre appareil
+  HIST.undo.push(HIST.last); if (HIST.undo.length > 100) HIST.undo.shift();
+  HIST.redo.length = 0; HIST.last = d;
+}
+function histGo(dir) {
+  const from = dir < 0 ? HIST.undo : HIST.redo, to = dir < 0 ? HIST.redo : HIST.undo;
+  if (!from.length) { toast(dir < 0 ? 'Rien à annuler' : 'Rien à rétablir'); return; }
+  const uOf = new Map();
+  for (const k of ['tasks', 'waits', 'rdvs', 'events']) for (const it of S[k]) uOf.set(it.id, it.u);
+  to.push(histDoc());
+  const x = JSON.parse(from.pop());
+  for (const k of HIST_KEYS) S[k] = x[k];
+  for (const k of ['tasks', 'waits', 'rdvs', 'events']) for (const it of S[k] || []) if (uOf.has(it.id)) it.u = uOf.get(it.id);
+  HIST.busy = true; closeSheet(); save(); HIST.busy = false;
+  render(); toast(dir < 0 ? `Annulé${HIST.undo.length ? '' : ' (début de l’historique)'}` : 'Rétabli');
 }
 const find = id => S.tasks.find(t => t.id === id);
 const isActive = t => t.status === 'todo' || t.status === 'blocked';
@@ -1389,6 +1412,11 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') { closeSheet(); return; }
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && !e.target.isContentEditable) {
+    const k = e.key.toLowerCase();
+    if (k === 'z' && !e.shiftKey) { e.preventDefault(); histGo(-1); return; }
+    if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); histGo(1); return; }
+  }
   if (e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || !$('#sheet').classList.contains('hidden')) return;
   const k = e.key.toLowerCase(), plan = S.settings.view === 'planning';
   if (k === 'n') { e.preventDefault(); act('new', $('#fab')); }
@@ -1756,6 +1784,7 @@ let lastDay = today();
 function tick() { if (today() !== lastDay) { lastDay = today(); render(); notify(false); } }
 setInterval(tick, 60e3);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { tick(); notify(false); queueSync(0); wxRefresh(); } });
+HIST.last = histDoc();
 render(false);
 if (S.settings.view === 'planning') scrollToToday();
 wxRefresh();
