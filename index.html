@@ -161,6 +161,16 @@ body.dragging .board{scroll-snap-type:none}
 .day-wait{font-size:11.5px;font-weight:700;color:var(--orange);padding:2px 8px 6px;cursor:pointer}
 .drop-line{height:3px;border-radius:2px;background:var(--accent);margin:0 0 5px}
 .tray .drop-line{display:none}
+.carry-box{margin:0 8px 10px;border-radius:12px;padding:8px;background:rgba(195,189,255,.08);border:1px solid rgba(195,189,255,.3)}
+.carry-box.hot{background:rgba(239,68,68,.09);border-color:rgba(239,68,68,.45)}
+.cr-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px;margin-top:8px}
+.cr-row{background:rgba(255,255,255,.04);border-radius:10px;padding:6px}
+.cr-row .task{margin:0;cursor:pointer}
+.cr-meta{font-size:11.5px;color:var(--muted);margin:5px 2px}
+.cr-acts{display:flex;flex-wrap:wrap;gap:5px}
+.cr-acts .btn{margin:0;padding:6px 9px;font-size:12px}
+.cr-pick{position:relative;overflow:hidden}
+.cr-pick input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%}
 .ghost{position:fixed;z-index:100;pointer-events:none;margin:0;transform:rotate(2deg) scale(1.05);box-shadow:0 10px 26px #0006;opacity:.95}
 .task.drag-src,.rdv.drag-src{opacity:.3}
 .task.has-ext{padding-right:34px}
@@ -711,8 +721,8 @@ function chip(t, o = {}) {
   const s = o.slot != null ? t.slots[o.slot] : null, n = t.slots.length;
   const done = t.status === 'done' || (s && s.ok && !o.tray);
   const cls = done ? 'c-done' : t.status === 'blocked' ? 'c-blocked' : t.status === 'cancelled' ? 'c-cancel' : 'rc';
-  const late = o.full ? isLate(t) : (s && !o.tray && isActive(t) && t.hard && slotLate(s));
-  const carry = o.full ? isCarry(t) : (s && !o.tray && isActive(t) && !t.hard && slotLate(s));
+  const late = o.full ? isLate(t) : (s && !o.tray && !o.carry && isActive(t) && t.hard && slotLate(s));
+  const carry = o.full ? isCarry(t) : (s && !o.tray && !o.carry && isActive(t) && !t.hard && slotLate(s));
   let tag = '';
   if (n > 1 && s && !o.tray && s.d) tag += `<span class="badge">j${slotRank(t, o.slot)}/${n}</span>`;
   if (o.tray && n > 1) tag += `<span class="badge">×${unplaced(t)}</span>`;
@@ -727,7 +737,8 @@ function chip(t, o = {}) {
   if (late && !o.full) sub += `<span class="t-sub"><span class="late-tag">EN RETARD</span>${fmtRel(s.d)}</span>`;
   if (late && o.full) sub += `<span class="t-sub"><span class="late-tag">EN RETARD</span></span>`;
   if (carry) sub += `<span class="t-sub"><span class="carry-tag">À REPRENDRE</span></span>`;
-  const ext = s && s.d && !o.tray && !o.full && isActive(t) ? `<button class="ext" data-act="extend" data-id="${t.id}" data-slot="${o.slot}" title="Étaler aussi au lendemain" aria-label="Étaler aussi au lendemain">→</button>` : '';
+  const extT = s && slotLate(s) ? 'Reporter au lendemain' : 'Étaler aussi au lendemain';
+  const ext = s && s.d && !s.ok && !o.tray && !o.full && !o.carry && isActive(t) ? `<button class="ext" data-act="extend" data-id="${t.id}" data-slot="${o.slot}" title="${extT}" aria-label="${extT}">→</button>` : '';
   let meta = '';
   if (o.full) {
     meta = `<span class="meta">${esc(catLabel(t.cat))} · ${whenText(t)}</span>`;
@@ -747,9 +758,7 @@ function renderPlanning() {
     <p>Tu as un fichier de sauvegarde (planning-….json) ? Touche le bouton et choisis-le.</p>
     <label class="btn primary" style="display:inline-block">📥 Importer ma sauvegarde<input type="file" id="importFile" accept="application/json,.json,text/plain,*/*" hidden></label>
     <p style="margin-top:10px">Sinon, touche <b>+</b> en bas à droite pour créer ta première tâche.</p></div>`;
-  const nl = S.tasks.filter(isLate).length, nc = S.tasks.filter(isCarry).length;
-  if (nl) h += `<div class="banner"><span>📌 ${nl} échéance${nl > 1 ? 's' : ''} dépassée${nl > 1 ? 's' : ''}</span><button class="btn sm" data-act="late-today">Tout mettre à aujourd'hui</button></div>`;
-  else if (nc) h += `<div class="banner soft"><span>🔁 ${nc} tâche${nc > 1 ? 's' : ''} à reprendre</span><button class="btn sm" data-act="late-today">Les remettre à aujourd'hui</button></div>`;
+  h += carryHTML();
   const unpl = S.tasks.filter(x => isActive(x) && unplaced(x)).sort(byPrio);
   const nu = unpl.reduce((k, x) => k + unplaced(x), 0);
   h += `<section class="tray" data-drop="none"><div class="tray-h" data-act="tray"><b>À planifier (${nu})</b><span>${S.settings.trayOpen ? '▾' : '▸'}</span></div>`;
@@ -1082,6 +1091,46 @@ function setStatus(t, s) {
   if (s !== 'blocked') t.block = null;
 }
 // déplace le jour i de la tâche ; refuse si la tâche est déjà prévue ce jour-là
+/* ---------- À reprendre : tâches restées dans le passé ---------- */
+function carryItems() {
+  const r = [];
+  for (const t of S.tasks) if (isActive(t)) t.slots.forEach((s, i) => { if (slotLate(s)) r.push({ t, i, s }); });
+  return r.sort((a, b) => (b.t.hard ? 1 : 0) - (a.t.hard ? 1 : 0) || byPrio(a.t, b.t) || a.s.d.localeCompare(b.s.d));
+}
+function carryHTML() {
+  const it = carryItems(); if (!it.length) return '';
+  const open = S.settings.carryOpen !== false, nl = it.filter(x => x.t.hard).length;
+  let h = `<section class="carry-box${nl ? ' hot' : ''}"><div class="tray-h" data-act="carry-tog"><b>À reprendre (${it.length})${nl ? ` · ${nl} échéance${nl > 1 ? 's' : ''} dépassée${nl > 1 ? 's' : ''}` : ''}</b><span>${open ? '▾' : '▸'}</span></div>`;
+  if (open) {
+    h += `<div class="cr-list">${it.map(({ t, i, s }) => `<div class="cr-row">
+      ${chip(t, { slot: i, carry: true })}
+      <div class="cr-meta">Prévue ${fmtRel(s.d)} ${halfShort(s.p)}${t.hard ? ' · <b>échéance</b>' : ''}</div>
+      <div class="cr-acts" data-id="${t.id}" data-slot="${i}">
+        <button class="btn sm" data-act="cr-move" data-to="0">Aujourd'hui</button><button class="btn sm" data-act="cr-move" data-to="1">Demain</button>
+        <label class="btn sm cr-pick">Date…<input type="date" class="cr-date" min="${today()}"></label>
+        <button class="btn sm" data-act="cr-unplan" title="Remettre dans « À planifier »">Plus tard</button>
+        <button class="btn sm okl" data-act="cr-ok">Faite</button><button class="btn sm" data-act="cr-cancel">Abandonner</button>
+      </div></div>`).join('')}</div>`;
+    if (it.length > 1) h += `<button class="btn sm" data-act="late-today" style="margin-top:6px">Tout remettre à aujourd'hui</button>`;
+  }
+  return h + '</section>';
+}
+function carryAct(a, el) {
+  if (a === 'carry-tog') { S.settings.carryOpen = S.settings.carryOpen === false; save(); render(); return true; }
+  if (!a.startsWith('cr-')) return false;
+  const box = el.closest('.cr-acts'), t = box && find(box.dataset.id), i = box ? +box.dataset.slot : -1, s = t && t.slots[i];
+  if (!s) return true;
+  const u = snapshot();
+  if (a === 'cr-move') { const d = freeDay(t, i, addDays(today(), +el.dataset.to), s.p); if (moveSlot(t, i, d)) commit(`Reportée ${fmtRel(d)}`, u); }
+  else if (a === 'cr-unplan') { s.d = null; s.o = 0; commit('Remise dans « À planifier »', u); }
+  else if (a === 'cr-cancel') { setStatus(t, 'cancelled'); commit('Tâche abandonnée, sans souci', u); }
+  else if (a === 'cr-ok') {
+    s.ok = true;
+    if (t.slots.every(x => x.ok)) { const xp = rewardManual('done', t); setStatus(t, 'done'); commit('Terminée ✓', u); celebrate(xp, true); }
+    else { const xp = rewardManual('slot', t); commit(`Journée faite (${t.slots.filter(x => x.ok).length}/${t.slots.length})`, u); celebrate(xp); }
+  }
+  return true;
+}
 function moveSlot(t, i, date, p) {
   const s = t.slots[i]; p = p || s.p || 'am';
   if (date && t.slots.some((x, j) => j !== i && x.d === date && x.p === p)) { toast(`Déjà prévue ${fmtRel(date)} ${halfShort(p)}`); return false; }
@@ -1110,7 +1159,7 @@ function snapshot() { const snap = JSON.stringify({ tasks: S.tasks, waits: S.wai
 function refreshSheet() { if (ui.cur && !$('#sheet').classList.contains('hidden') && $('#daysSel')) openTask(ui.cur, ui.slot, true); }
 
 function act(a, el, e) {
-  if (wxAct(a)) return;
+  if (wxAct(a) || carryAct(a, el)) return;
   if (a.startsWith('f-')) { focusAct(a, el, e); return; }
   const t = ui.cur && find(ui.cur);
   switch (a) {
@@ -1119,6 +1168,11 @@ function act(a, el, e) {
     case 'add-day': openForm(null, { date: el.dataset.day, p: el.dataset.p }); return;
     case 'extend': {
       const t = find(el.dataset.id), s = t && t.slots[+el.dataset.slot]; if (!s || !s.d) return;
+      if (slotLate(s)) {   // tâche en retard : on la reporte (elle sort de « À reprendre »)
+        const nd = freeDay(t, +el.dataset.slot, addDays(s.d, 1) > today() ? addDays(s.d, 1) : today(), s.p), u = snapshot();
+        if (moveSlot(t, +el.dataset.slot, nd)) commit(`Reportée ${fmtRel(nd)}`, u);
+        return;
+      }
       const nd = addDays(s.d, 1);
       if (t.slots.some(x => x.d === nd && x.p === s.p)) { toast(`Déjà prévue ${fmtRel(nd)} ${halfShort(s.p)}`); return; }
       const u = snapshot();
@@ -1225,6 +1279,7 @@ function act(a, el, e) {
 
 document.addEventListener('click', e => {
   if (Date.now() - justDragged < 450) { e.preventDefault(); e.stopPropagation(); return; }
+  if (e.target.classList.contains('cr-date')) { try { e.target.showPicker(); } catch (x) {} return; }
   const a = e.target.closest('[data-act]');
   if (a) { act(a.dataset.act, a, e); return; }
   const tk = e.target.closest('.task[data-id]');
@@ -1299,6 +1354,11 @@ document.addEventListener('submit', e => {
   }
 });
 document.addEventListener('change', e => {
+  if (e.target.classList.contains('cr-date')) {
+    const box = e.target.closest('.cr-acts'), t = box && find(box.dataset.id), i = box ? +box.dataset.slot : -1, v = e.target.value;
+    if (t && t.slots[i] && v) { const u = snapshot(); if (moveSlot(t, i, v)) commit(`Reportée ${fmtRel(v)}`, u); }
+    return;
+  }
   const t = ui.cur && find(ui.cur);
   if (e.target.id === 'pickDate') {
     if (!t || !e.target.value) return;

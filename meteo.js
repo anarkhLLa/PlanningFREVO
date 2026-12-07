@@ -26,7 +26,7 @@ const wxCfg = () => S.settings.wx || (S.settings.wx = { on: true });
 function wxStrip(day) {
   const c = wxCfg();
   if (!c.on) return '';
-  if (c.lat == null) return day === today() ? `<div class="wx wx-set" data-act="wx-setup">Météo : choisir une ville dans les réglages</div>` : '';
+  if (c.lat == null) return day === today() ? `<div class="wx wx-set" data-act="wx-setup">Météo : choisir la ville</div>` : '';
   const d = WX && WX.loc === wxLocKey() && WX.days[day];
   if (!d) return '';
   const [k, label] = WX_CODES[d.c] || ['cloud', '—'];
