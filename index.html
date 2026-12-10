@@ -997,7 +997,8 @@ function openTask(id, slot, keep) {
     <h4>Importance</h4>
     <div class="prio-pick">${PRIOS.map(([k, l]) => `<label><button class="p-${k}${t.prio === k ? ' on' : ''}" data-act="prio" data-v="${k}" aria-label="${l}"></button>${l}</label>`).join('')}</div>
     ${execSheetHTML(t)}
-    <div class="grid2" style="margin-top:16px">${B('edit', '✎ Modifier')}${B('del', '🗑 Supprimer', 'danger')}</div>`, keep);
+    ${multi && s.d ? `<div class="grid3" style="margin-top:16px">${B('edit', '✎ Modifier')}${B('del-slot', 'Retirer ce jour seulement', 'danger')}${B('del', '🗑 Supprimer tout', 'danger')}</div>`
+      : `<div class="grid2" style="margin-top:16px">${B('edit', '✎ Modifier')}${B('del', '🗑 Supprimer', 'danger')}</div>`}`, keep);
 }
 
 function daysOptions(n) { return Array.from({ length: MAX_DAYS }, (_, k) => `<option value="${k + 1}"${k + 1 === n ? ' selected' : ''}>${k + 1} jour${k ? 's' : ''}</option>`).join(''); }
@@ -1298,6 +1299,12 @@ function act(a, el, e) {
     case 'unblock': setStatus(t, 'todo'); closeSheet(); commit('Tâche débloquée', u); break;
     case 'prio': t.prio = el.dataset.v; commit(); refreshSheet(); break;
     case 'edit': openForm(t); break;
+    case 'del-slot': {
+      if (t.slots.length < 2) break;
+      const d = s.d, p = s.p; t.slots.splice(i, 1);
+      if (isActive(t) && t.slots.every(x => x.ok)) setStatus(t, 'done');
+      closeSheet(); commit(`Retirée ${d ? fmtRel(d) + ' ' + halfShort(p) : ''} · reste ${t.slots.length} jour${t.slots.length > 1 ? 's' : ''}`, u); break;
+    }
     case 'del': S.tasks = S.tasks.filter(x => x !== t); S.waits = S.waits.filter(w => w.taskId !== t.id); closeSheet(); commit('Tâche supprimée', u); break;
   }
 }
