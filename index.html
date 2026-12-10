@@ -760,7 +760,7 @@ function chip(t, o = {}) {
   if (late && !o.full) sub += `<span class="t-sub"><span class="late-tag">EN RETARD</span>${fmtRel(s.d)}</span>`;
   if (late && o.full) sub += `<span class="t-sub"><span class="late-tag">EN RETARD</span></span>`;
   if (carry) sub += `<span class="t-sub"><span class="carry-tag">À REPRENDRE</span></span>`;
-  const extT = s && slotLate(s) ? 'Reporter au lendemain' : 'Étaler aussi au lendemain';
+  const extT = s && slotLate(s) ? 'Reporter au lendemain' : 'Étaler aussi au lendemain (Maj+clic : déplacer au lendemain)';
   const ext = s && s.d && !s.ok && !o.tray && !o.full && !o.carry && isActive(t) ? `<button class="ext" data-act="extend" data-id="${t.id}" data-slot="${o.slot}" title="${extT}" aria-label="${extT}">→</button>` : '';
   let meta = '';
   if (o.full) {
@@ -1191,7 +1191,7 @@ function act(a, el, e) {
     case 'add-day': openForm(null, { date: el.dataset.day, p: el.dataset.p }); return;
     case 'extend': {
       const t = find(el.dataset.id), s = t && t.slots[+el.dataset.slot]; if (!s || !s.d) return;
-      if (slotLate(s)) {   // tâche en retard : on la reporte (elle sort de « À reprendre »)
+      if (slotLate(s) || (e && e.shiftKey)) {   // en retard, ou Maj+clic : on déplace seulement (pas de copie)
         const nd = freeDay(t, +el.dataset.slot, addDays(s.d, 1) > today() ? addDays(s.d, 1) : today(), s.p), u = snapshot();
         if (moveSlot(t, +el.dataset.slot, nd)) commit(`Reportée ${fmtRel(nd)}`, u);
         return;
