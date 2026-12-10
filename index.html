@@ -760,7 +760,7 @@ function chip(t, o = {}) {
   if (late && !o.full) sub += `<span class="t-sub"><span class="late-tag">EN RETARD</span>${fmtRel(s.d)}</span>`;
   if (late && o.full) sub += `<span class="t-sub"><span class="late-tag">EN RETARD</span></span>`;
   if (carry) sub += `<span class="t-sub"><span class="carry-tag">À REPRENDRE</span></span>`;
-  const extT = s && slotLate(s) ? 'Reporter au lendemain' : 'Étaler aussi au lendemain (Maj+clic : déplacer au lendemain)';
+  const extT = s && slotLate(s) ? 'Reporter au lendemain' : 'Étaler aussi au lendemain (Maj+clic ou clic droit : déplacer)';
   const ext = s && s.d && !s.ok && !o.tray && !o.full && !o.carry && isActive(t) ? `<button class="ext" data-act="extend" data-id="${t.id}" data-slot="${o.slot}" title="${extT}" aria-label="${extT}">→</button>` : '';
   let meta = '';
   if (o.full) {
@@ -1181,6 +1181,20 @@ function commit(msg, undo) { save(); render(); if (msg) toast(msg, undo); }
 function snapshot() { const snap = JSON.stringify({ tasks: S.tasks, waits: S.waits, rdvs: S.rdvs, cats: S.cats, colors: S.colors, look: S.look, events: S.events, missions: S.missions, focus: S.settings.focus }); return () => { const x = JSON.parse(snap); S.tasks = x.tasks; S.waits = x.waits; S.rdvs = x.rdvs; S.cats = x.cats; S.colors = x.colors; S.look = x.look; S.events = x.events; S.missions = x.missions; S.settings.focus = x.focus; closeSheet(); commit(); }; }
 function refreshSheet() { if (ui.cur && !$('#sheet').classList.contains('hidden') && $('#daysSel')) openTask(ui.cur, ui.slot, true); }
 
+/* flèche → : clic = étaler au lendemain ; Maj+clic, clic droit ou appui long = déplacer au lendemain */
+function extendSlot(el, move) {
+  const t = find(el.dataset.id), i = +el.dataset.slot, s = t && t.slots[i]; if (!s || !s.d) return;
+  if (slotLate(s) || move) {
+    const nd = freeDay(t, i, addDays(s.d, 1) > today() ? addDays(s.d, 1) : today(), s.p), u = snapshot();
+    if (moveSlot(t, i, nd)) commit(`Déplacée ${fmtRel(nd)} ${halfShort(s.p)}`, u);
+    return;
+  }
+  const nd = addDays(s.d, 1);
+  if (t.slots.some(x => x.d === nd && x.p === s.p)) { toast(`Déjà prévue ${fmtRel(nd)} ${halfShort(s.p)}`); return; }
+  const u = snapshot();
+  t.slots.push({ d: nd, p: s.p, ok: false, o: 999 });
+  commit(`Étalée aussi ${fmtRel(nd)} ${halfShort(s.p)} (Maj+clic ou clic droit : déplacer)`, u);
+}
 function act(a, el, e) {
   if (wxAct(a) || carryAct(a, el)) return;
   if (a.startsWith('f-')) { focusAct(a, el, e); return; }
@@ -1189,19 +1203,7 @@ function act(a, el, e) {
     case 'view': S.settings.view = el.dataset.view; S.settings.waitsOpen = false; save(); closeSheet(); render(false); $('#main').scrollTop = 0; if (el.dataset.view === 'planning') scrollToToday(); return;
     case 'new': openForm(null, { date: S.settings.view === 'planning' ? today() : '', cat: S.settings.view === 'tasks' && S.settings.cat || undefined }); return;
     case 'add-day': openForm(null, { date: el.dataset.day, p: el.dataset.p }); return;
-    case 'extend': {
-      const t = find(el.dataset.id), s = t && t.slots[+el.dataset.slot]; if (!s || !s.d) return;
-      if (slotLate(s) || (e && e.shiftKey)) {   // en retard, ou Maj+clic : on déplace seulement (pas de copie)
-        const nd = freeDay(t, +el.dataset.slot, addDays(s.d, 1) > today() ? addDays(s.d, 1) : today(), s.p), u = snapshot();
-        if (moveSlot(t, +el.dataset.slot, nd)) commit(`Reportée ${fmtRel(nd)}`, u);
-        return;
-      }
-      const nd = addDays(s.d, 1);
-      if (t.slots.some(x => x.d === nd && x.p === s.p)) { toast(`Déjà prévue ${fmtRel(nd)} ${halfShort(s.p)}`); return; }
-      const u = snapshot();
-      t.slots.push({ d: nd, p: s.p, ok: false, o: 999 });
-      commit(`Étalée aussi ${fmtRel(nd)} ${halfShort(s.p)}`, u); return;
-    }
+    case 'extend': extendSlot(el, !!(e && (e.shiftKey || ui.shiftDown))); return;
     case 'rdv-new': openRdvForm(null, { date: el.dataset.day, p: el.dataset.p }); return;
     case 'new-task': openForm(null, { date: el.dataset.day, p: el.dataset.p }); return;
     case 'rdv-open': { const r = S.rdvs.find(x => x.id === el.dataset.id); if (r) openRdvForm(r); return; }
@@ -1557,7 +1559,14 @@ document.addEventListener('mousemove', onMove);
 document.addEventListener('touchend', onEnd, { passive: false });
 document.addEventListener('touchcancel', onEnd);
 document.addEventListener('mouseup', onEnd);
-mainEl.addEventListener('contextmenu', e => { if (e.target.closest('.task, .rdv')) e.preventDefault(); });
+mainEl.addEventListener('contextmenu', e => {
+  const x = e.target.closest('.ext');
+  if (x) { e.preventDefault(); justDragged = Date.now(); extendSlot(x, true); return; }   // clic droit / appui long sur → = déplacer
+  if (e.target.closest('.task, .rdv')) e.preventDefault();
+});
+document.addEventListener('keydown', e => { if (e.key === 'Shift') ui.shiftDown = true; });
+document.addEventListener('keyup', e => { if (e.key === 'Shift') ui.shiftDown = false; });
+window.addEventListener('blur', () => { ui.shiftDown = false; });
 
 /* ---------- sauvegarde fichier ---------- */
 function exportData() {

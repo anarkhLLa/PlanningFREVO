@@ -1,6 +1,6 @@
 /* Service worker : hors-ligne + rappel périodique (Android / Chrome installé) */
 importScripts('logic.js');
-const VERSION = 'planning-v25';
+const VERSION = 'planning-v26';
 const SHELL = ['./', 'index.html', 'manifest.json', 'icon.svg', 'icon-192.png', 'icon-512.png', 'badge-96.png', 'logic.js', 'focus.js', 'focus.css', 'meteo.js'];
 const STATE = 'planning-state';
 const TAG = 'planning-resume';
@@ -17,7 +17,7 @@ self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
   // réseau d'abord (pour recevoir les mises à jour), cache si hors-ligne
-  e.respondWith(fetch(req).then(res => {
+  e.respondWith(fetch(req, { cache: 'no-cache' }).then(res => {
     if (res.ok) { const copy = res.clone(); caches.open(VERSION).then(c => c.put(req, copy)); }
     return res;
   }).catch(() => caches.match(req, { ignoreSearch: true }).then(r => r || caches.match('index.html'))));
